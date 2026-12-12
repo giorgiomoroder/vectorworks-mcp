@@ -38,7 +38,11 @@ work, so the first rule is: know which document you are in, and say so.
   parameter types, `vw_lint` runs automatically, and inside Vectorworks every
   `vs.*` call is checked (a bad one comes back as `VSArgumentError` /
   `VSUnsafeError`, no Script Errors window); created objects are tracked for
-  revert but changes to existing objects are not.
+  revert but changes to existing objects are not. The check sees types, not
+  values: a deleted or wrong-kind handle still raises the alert. A result
+  with `script_error` means that happened: stop, tell the user to click OK
+  in Vectorworks, and fix the line it names. A handle is never a number in
+  Python (no `0` for "none"); copy with `vs.HDuplicate(h, 0, 0)`.
 - **No document open = no job.** The trigger refuses while only the start
   screen shows (a job then crashes Vectorworks). Ask the user to open one.
 - Writes assign classes in a second step and re-read what Vectorworks kept:
@@ -185,7 +189,7 @@ All but delete are revertible.
 | Symptom | Do |
 |---|---|
 | Timeout, "has not answered the previous request" | `vw_screenshot`: a dialog or menu is open; ask the user to close it |
-| Script Errors window | Should not happen with bridge 0.2; user clicks OK; `vw_doctor` (old bridge or missing tables? `fix=True`, then the user restarts Vectorworks) |
+| Script Errors window | Rare since bridge 0.2 (`script_error` in the result names the line); user clicks OK; `vw_doctor` (old bridge or missing tables? `fix=True`, then the user restarts Vectorworks) |
 | "No document is open (only the start screen)" | Ask the user to open a drawing; nothing was sent |
 | Write refused: "WrongDocument" | The user switched documents between your calls; `vw_switch_document` back, or ask |
 | `vw_ping` fails or warns | `vw_doctor` (and `vw_doctor(fix=True)` to reinstall the bridge); then restart Vectorworks and ping again |

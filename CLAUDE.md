@@ -2,7 +2,7 @@
 
 Mac-native MCP server for Vectorworks, Spotlight-first, pure Python.
 Public repo: https://github.com/giorgiomoroder/vectorworks-mcp (MIT).
-Status: **v0.2.1 beta**, tested on Vectorworks 2026 (Update 3 and 31.7; English,
+Status: **v0.2.2 beta**, tested on Vectorworks 2026 (Update 3 and 31.7; English,
 Spotlight) and 2027 (32.1.1, English; full live pass of every insert, list,
 check and revert tool on 2026-11-25, see vs-notes "Live findings
 2026-11-25") on macOS; on Windows through the **MCP Listen** dialog
@@ -12,8 +12,9 @@ before changing anything that touches Vectorworks.
 
 ## Layout
 
-- `vw-plugin/vwmcp/vwmcp_bridge.py`: in-app executor (bridge 0.2.1: checked
-  `vs`, document guard, repaint after every write job). Installed to
+- `vw-plugin/vwmcp/vwmcp_bridge.py`: in-app executor (bridge 0.2.2: checked
+  `vs`, document guard, repaint after every write job, `script_error` when
+  the job changed Vectorworks' Error Output file). Installed to
   `~/Library/Application Support/Vectorworks/2026/Plug-ins/vwmcp/`. Run by the
   user-created **MCP Run Job** menu command (`from vwmcp import vwmcp_bridge;
   vwmcp_bridge.run_pending()`). Bump `BRIDGE_VERSION` and
@@ -132,7 +133,12 @@ before changing anything that touches Vectorworks.
   do **not**, jobs run underneath (live 2026-11-21). `vw_screenshot` lists
   what is in front (`in_front`) without touching the app. Functions without
   a docstring are unchecked: `vs.SaveActiveDocument()` raised the alert on
-  2026-11-25 and blocked 2026 for the night. Prefer `DoMenuTextByName` for
+  2026-11-25 and blocked 2026 for the night. A failing call does not raise
+  in Python: the job returns ok and the alert follows (2026-12-09/11 on
+  2027), so results carry `script_error` from the Error Output file. Since
+  0.2.2 a number for a HANDLE or STRING parameter is refused (0 is not
+  "none" in Python), and `_SPECIAL` in the bridge checks functions the
+  table lacks (TextFace). Prefer `DoMenuTextByName` for
   document commands; never call an undocumented `vs.*` function live
   without a reason to believe its signature. `vslint.py` (from
   the PO4 fork, bgst84) checks syntax, vs.* argument counts, deprecated

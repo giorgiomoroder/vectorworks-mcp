@@ -128,7 +128,7 @@ class MacTrigger:
             # Live 2026-11-25: the alert blocks every job until OK is clicked;
             # refusing here beats a 15 s claim timeout, and the Error Output
             # file says what went wrong.
-            err = error_output(self.app, 300)
+            err = error_output(self.app)
             raise TriggerError(
                 f"{self.app} is showing the Script Errors alert; jobs cannot run until someone "
                 "clicks OK in Vectorworks." + (f" Error Output says: {err}" if err else "")

@@ -141,3 +141,22 @@ def test_vs_lookup_adds_types_and_safety(monkeypatch):
     hits = server.vw_vs_lookup("rect")
     assert hits[0]["types"]["t"] == "PP" and hits[0]["safety"] is None
     assert hits[1]["safety"] == "crash"
+
+
+@pytest.mark.parametrize("code,needle", [
+    ("d = vs.CreateDuplicateObject(h, 0)", "vs.HDuplicate(h, 0, 0)"),           # live 2026-12-11
+    ("vs.TextFace(1 if bold else 0)", "SetTextStyle"),                          # live 2026-12-09
+    ("vs.SetRField(h, 'Rec', 'Field', 5)", "needs text"),
+    ("vs.HMove(h, 'a', 0)", "needs a number"),
+])
+def test_literal_arguments_of_the_wrong_kind_are_errors(code, needle):
+    report = vslint.lint(code, year="2027")
+    assert any(needle in e["message"] for e in report["errors"]), report
+
+
+@pytest.mark.parametrize("code", [
+    "vs.HDuplicate(h, 0, 0)", "vs.SetRField(h, 'Rec', 'Field', str(5))",
+    "vs.CreateDuplicateObject(h, vs.ActLayer())", "vs.Rect(0, 0, 10, 10)", "vs.TextFace(style)",
+])
+def test_literal_check_leaves_good_calls_alone(code):
+    assert vslint.lint(code, year="2027")["errors"] == []

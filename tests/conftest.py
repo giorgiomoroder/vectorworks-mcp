@@ -20,3 +20,14 @@ def fake_vs():
 @pytest.fixture
 def root(tmp_path):
     return tmp_path / "vwmcp"
+
+
+@pytest.fixture(autouse=True)
+def error_output_file(tmp_path, monkeypatch):
+    """Keep the client's Script Errors check off the user's real Error Output
+    file: every test gets its own (absent until written)."""
+    from vwmcp import screenshot
+
+    path = tmp_path / "VW Error Output"
+    monkeypatch.setattr(screenshot, "error_output_path", lambda app: path)
+    return path

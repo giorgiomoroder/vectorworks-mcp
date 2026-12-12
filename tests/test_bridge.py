@@ -253,7 +253,7 @@ def test_missing_tables_mean_no_checking(root, typed_vs, monkeypatch, tmp_path):
 
 def test_bridge_version_matches_what_the_server_expects():
     from vwmcp import app
-    assert bridge.BRIDGE_VERSION == app.EXPECTED_BRIDGE_VERSION == "0.2.1"
+    assert bridge.BRIDGE_VERSION == app.EXPECTED_BRIDGE_VERSION == "0.2.2"
 
 
 # ------------------------------------------------- document guard, libraries
@@ -339,3 +339,55 @@ def test_result_carries_claimed_at(root, fake_vs):
     write_job(root, "t1", "1")
     bridge.run_pending(root, vs_module=fake_vs)
     assert read_result(root, "t1")["claimed_at"] > 0
+
+
+# ------------------------------------------------ 0.2.2: what got past 0.2.1
+
+
+def test_check_args_refuses_a_number_as_handle_or_text():
+    # Live 2026-12-11 (VW 2027): CreateDuplicateObject(h, 0) raised the alert.
+    assert "never a number" in bridge.check_args("HH", (object(), 0))
+    assert "never a number" in bridge.check_args("HRR", (False, 1, 2))
+    assert "got the number 5" in bridge.check_args("HSSS", (object(), "R", "F", 5))
+    assert bridge.check_args("HH", (object(), None)) is None  # None stays Vectorworks' call
+    assert bridge.check_args("HSSS", (object(), "R", "F", "5")) is None
+
+
+def test_refusal_of_duplicate_into_zero_suggests_hduplicate(root, typed_vs, tables):
+    typed_vs.CreateDuplicateObject = _fn("Definition:\n  vs.CreateDuplicateObject(objectToDuplicate, containerHandle)")
+    t = json.loads((tables / "vs_types.json").read_text())
+    t["f"]["CreateDuplicateObject"] = {"t": "HH", "a": "objectToDuplicate:HANDLE, containerHandle:HANDLE"}
+    (tables / "vs_types.json").write_text(json.dumps(t))
+    bridge._CACHE["tables"] = None
+    write_job(root, "d1", "vs.CreateDuplicateObject(object(), 0)")
+    bridge.run_pending(root, vs_module=typed_vs)
+    res = read_result(root, "d1")
+    assert res["ok"] is False and "VSArgumentError" in res["error"]
+    assert "vs.HDuplicate(h, 0, 0)" in res["error"]
+
+
+def test_textface_with_a_number_is_refused_even_without_a_table_entry(root, typed_vs, tables):
+    # Live 2026-12-09 (VW 2027): TextFace(1) raised the alert; it is not in vs_types.json.
+    typed_vs.TextFace = _fn("Definition:\n  vs.TextFace(s)")
+    write_job(root, "t1", "vs.TextFace(1)")
+    bridge.run_pending(root, vs_module=typed_vs)
+    res = read_result(root, "t1")
+    assert res["ok"] is False and "SetTextStyle" in res["error"]
+
+
+def test_a_job_that_writes_error_output_reports_script_error(root, fake_vs, tmp_path, monkeypatch):
+    # A failing vs.* call does not raise in Python: the job "succeeds", Vectorworks
+    # writes Error Output and shows the alert after the script ends.
+    err = tmp_path / "Error Output"
+    err.write_text("old\n")
+    monkeypatch.setattr(bridge, "_error_output_path", lambda: str(err))
+    write_job(root, "e1", "1")
+    bridge.run_pending(root, vs_module=fake_vs)
+    assert "script_error" not in read_result(root, "e1")
+    code = ("open(%r, 'w').write('Error: Invalid callback function parameter type. "
+            "Parameter index=  1 name=containerHandle\\n')\n7" % str(err))
+    write_job(root, "e2", code)
+    bridge.run_pending(root, vs_module=fake_vs)
+    res = read_result(root, "e2")
+    assert res["ok"] is True and res["value"] == 7
+    assert "containerHandle" in res["script_error"]

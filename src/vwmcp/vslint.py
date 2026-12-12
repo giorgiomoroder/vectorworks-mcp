@@ -161,7 +161,48 @@ def lint(code: str, filename: str = "<code>", year: str | None = None,
             want = str(lo) if lo == hi else f"{lo}-{hi}"
             errors.append({"line": line, "message":
                            f"vs.{name} takes {want} argument(s), got {n}: vs.{name}({', '.join(sigs[name])})"})
+            continue
+        problem = _literal_problem(name, node.args)
+        if problem:
+            errors.append({"line": line, "message": f"vs.{name}: {problem}"})
     return {"errors": errors, "warnings": warnings}
+
+
+def _is_number(node: ast.AST) -> bool:
+    """A number written in the code: 0, -1.5, 1 if bold else 0."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (int, float))  # bool is an int too
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        return _is_number(node.operand)
+    if isinstance(node, ast.IfExp):
+        return _is_number(node.body) and _is_number(node.orelse)
+    return False
+
+
+def _literal_problem(name: str, args: list[ast.AST]) -> str | None:
+    """A literal argument of the wrong kind, which Vectorworks answers with the
+    Script Errors alert instead of a Python error (live on VW 2027:
+    CreateDuplicateObject(h, 0) 2026-12-11, TextFace(1) 2026-12-09)."""
+    if name == "TextFace" and any(_is_number(a) for a in args):
+        return ("a number raises the Script Errors alert (VW 2027); style the text object "
+                "instead: vs.SetTextStyle(h, 0, len(text), 1) (1 bold, 2 italic, 4 underline)")
+    entry = types_of(name)
+    codes = (entry or {}).get("t") or ""
+    if not codes or len(codes) != len(args) or any(c in "PQVC" for c in codes):
+        return None  # tuples may stand for several numbers: positions are ambiguous
+    params = [p.split(":")[0].strip() for p in (entry.get("a") or "").split(",")]
+    for k, (c, a) in enumerate(zip(codes, args)):
+        pname = params[k] if k < len(params) else str(k + 1)
+        if c == "H" and _is_number(a):
+            hint = (" To copy in place use vs.HDuplicate(h, 0, 0)."
+                    if name.startswith("CreateDuplicateObj") else "")
+            return (f"argument {k + 1} ({pname}) is a handle; a number is never a handle in "
+                    f"Python (0 is not 'none' here) and raises the Script Errors alert.{hint}")
+        if c == "S" and _is_number(a):
+            return f"argument {k + 1} ({pname}) needs text, not a number; use str(...)."
+        if c in "RIB" and isinstance(a, ast.Constant) and isinstance(a.value, str):
+            return f"argument {k + 1} ({pname}) needs a number, not text."
+    return None
 
 
 DOCS_CODE = "{n: getattr(vs, n).__doc__ for n in dir(vs) if not n.startswith('_')}"

@@ -179,7 +179,9 @@ def vw_exec_python(
     revertible with vw_revert_last; changes to objects that existed before
     (moves, attributes, deletions) are not, and such a call blocks stepping
     further back. Returns {ok, value, stdout, error, traceback, created,
-    revertable, warning?, lint_warnings?}."""
+    revertable, warning?, script_error?, lint_warnings?}. script_error: a vs.*
+    call failed inside Vectorworks (wrong argument) and its Script Errors
+    alert is up; the user has to click OK before anything else runs."""
     if (code is None) == (path is None):
         raise ToolError("Give either code or path, not both and not neither.")
     app.require_document(document)
@@ -215,10 +217,13 @@ def _exec_python(code: str, modifies_document: bool, timeout: float | None,
                  allow_dialogs: bool = False) -> dict:
     if not modifies_document:
         res = _run_raw(code, timeout, allow_dialogs=allow_dialogs)
-        return {k: res.get(k) for k in ("ok", "value", "stdout", "error", "traceback")}
+        out = {k: res.get(k) for k in ("ok", "value", "stdout", "error", "traceback")}
+        _note_script_error(out, res, code)
+        return out
     try:
         res = calls.call_result(app.get_bridge(), "exec_tracked", timeout=timeout,
-                                document=app.DOCUMENT.get(), allow_dialogs=allow_dialogs, code=code)
+                                document=app.DOCUMENT.get(), allow_dialogs=allow_dialogs,
+                                allow_script_error=True, code=code)
     except calls.VWError as e:
         raise ToolError(f"{e}\n\n{e.traceback}".strip()) from e
     except BridgeError as e:
@@ -231,8 +236,8 @@ def _exec_python(code: str, modifies_document: bool, timeout: float | None,
         out["document"], "vw_exec_python",
         [{"op": "created", "uuid": u} for u in created] or None,
     )
-    if out.get("error") is None:
-        app.refresh_objects(created)
+    if out.get("error") is None and not res.get("script_error"):
+        app.refresh_objects(created)  # a follow-up job; it could not run under the alert
     result = {
         "ok": out.get("error") is None,
         "value": out.get("value"),
@@ -246,7 +251,22 @@ def _exec_python(code: str, modifies_document: bool, timeout: float | None,
         result["warning"] = (
             f"{deleted} pre-existing object(s) were deleted; vw_revert_last can't restore them."
         )
+    _note_script_error(result, res, code)
     return result
+
+
+def _note_script_error(out: dict, res: dict, code: str) -> None:
+    """A vs.* call that failed inside Vectorworks does not raise in Python:
+    the job returns normally and the Script Errors alert comes up after it
+    (live 2026-12-09 and 2026-12-11, VW 2027). Say so in this result, not
+    only when the next call is refused."""
+    err = calls.script_error_text(res, code)
+    if not err:
+        return
+    out["ok"] = False
+    out["script_error"] = err
+    note = f"Vectorworks raised the Script Errors alert: {err}. {calls.SCRIPT_ERROR_NOTE}"
+    out["warning"] = f"{out['warning']} {note}" if out.get("warning") else note
 
 
 @mcp.tool(annotations=READ)

@@ -3,7 +3,35 @@
 Releases are tagged after a live-tested batch, not after every commit.
 Dates are the day the batch was verified inside Vectorworks.
 
-## Unreleased
+## 0.2.2 (2026-12-11), beta
+
+Fewer Script Errors alerts (bridge 0.2.2: run `vwmcp install-plugin`, then
+restart Vectorworks)
+
+The alerts users still hit on Vectorworks 2027 came from calls the argument
+check let through, and the job that caused one still reported success.
+
+- The bridge refuses a number where Vectorworks needs an object handle or
+  text. Live 2026-12-11: `vs.CreateDuplicateObject(h, 0)` (0 as "none", a
+  VectorScript habit) raised the alert; it is now a `VSArgumentError` that
+  points at `vs.HDuplicate(h, 0, 0)`.
+- `vs.TextFace` with a number is refused with the working alternative
+  (`vs.SetTextStyle` on the text object). Live 2026-12-09 it raised the alert
+  from a label helper; it was missing from the type table, so nothing checked it.
+- `vw_exec_python`'s pre-send lint catches the same mistakes in the source
+  text (a number literal for a handle or text argument, text for a number,
+  `TextFace(<number>)`), so such code is never sent.
+- A job that raised the alert says so in its own result: the bridge (and,
+  for older bridges, the server) notices that Vectorworks' "Error Output"
+  file changed during the job. `vw_exec_python` returns `ok: false`,
+  `script_error` and a warning to click OK; typed tools return an error.
+  Before, the job looked successful and only the next call was refused.
+- The error text is summarized to one line: the message, which argument had
+  the wrong type, and the failing line of the job (with the source line for
+  `vw_exec_python`), instead of the first 300 characters of the traceback.
+- Not caught yet: a handle to an object that was deleted, or of the wrong
+  kind ("Object handle is not valid", "Object passed to routine is not the
+  proper type"). Those are values, not types; the result now names them at once.
 
 Windows: MCP Listen
 

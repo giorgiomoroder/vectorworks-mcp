@@ -5,6 +5,13 @@ import pytest
 from vwmcp import screenshot as ss
 
 
+@pytest.fixture(autouse=True)
+def error_output_file():
+    """These tests exercise the real Error Output path lookup (Path.home is
+    patched per test), so the conftest override is switched off here."""
+    return None
+
+
 def win(id, title, layer=0, w=100, h=100):
     return ss.Window(id=id, title=title, layer=layer, x=0, y=0, width=w, height=h)
 
@@ -167,3 +174,51 @@ def test_untitled_window_alone_is_the_start_screen_when_titles_are_visible():
     assert ss.has_document_window(ws, app="Vectorworks 2026", titles_visible=True) is False
     assert ss.has_document_window(ws, app="Vectorworks 2026", titles_visible=False) is None
     assert ss.has_document_window([], app="Vectorworks 2026", titles_visible=True) is None
+
+
+TRACE_2026_12_11 = """
+Error: Invalid callback function parameter type. Parameter index=  1 name=containerHandle
+  File "<string>", line 2, in <module>
+  File "/x/Vectorworks/2027/Plug-ins/vwmcp/vwmcp_bridge.py", line 441, in run_pending
+    _run_job(job, res, out, vs_module)
+  File "/x/Vectorworks/2027/Plug-ins/vwmcp/vwmcp_bridge.py", line 313, in _execute
+    exec(compile(tree, "<vwmcp job>", "exec"), scope)
+  File "<vwmcp job>", line 2, in <module>
+  File "<vwlib>", line 1204, in exec_tracked
+  File "<vw_exec_python>", line 5, in <module>
+  File "/x/Vectorworks/2027/Plug-ins/vwmcp/vwmcp_bridge.py", line 201, in checked
+    return fn(*args, **kwargs)
+  File "<string>", line 1, in <module>
+"""
+
+
+def test_summary_names_the_argument_and_the_failing_line():
+    code = "m=1\nbefore=2\nx=3\nlast=4\nd=vs.CreateDuplicateObject(last,0)\n"
+    s = ss.summarize_error_output(TRACE_2026_12_11, code)
+    assert s.startswith("Error: Invalid callback function parameter type.")
+    assert "(argument 2, containerHandle, has the wrong type)" in s
+    assert "[at <vw_exec_python> line 5]: d=vs.CreateDuplicateObject(last,0)" in s
+    assert "vwmcp_bridge" not in s and "<vwlib>" not in s
+
+
+def test_summary_keeps_a_helper_function_frame():
+    # Live 2026-12-09: a helper file exec'd into the job showed up as <string> ... in text.
+    text = ('Error: Invalid callback function parameter type. Parameter index=  0 name=s\n'
+            '  File "<vw_exec_python>", line 7, in <module>\n'
+            '  File "<string>", line 49, in text\n  File "<string>", line 1, in <module>\n')
+    s = ss.summarize_error_output(text)
+    assert "(argument 1, s, has the wrong type)" in s
+    assert "<string> line 49 in text" in s
+
+
+def test_new_error_output_only_when_the_file_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss.Path, "home", classmethod(lambda cls: tmp_path))
+    f = tmp_path / "Library/Application Support/Vectorworks/2027/Error Output"
+    assert ss.error_output_stamp("Vectorworks 2027") is None
+    f.parent.mkdir(parents=True)
+    f.write_text("Error: one\n")
+    stamp = ss.error_output_stamp("Vectorworks 2027")
+    assert ss.new_error_output("Vectorworks 2027", stamp) is None
+    f.write_text("Error: two, longer\n")
+    assert "two" in ss.new_error_output("Vectorworks 2027", stamp)
+    assert "two" in ss.new_error_output("Vectorworks 2027", None)  # no stamp before: any text is new

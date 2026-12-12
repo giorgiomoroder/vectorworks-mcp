@@ -926,3 +926,30 @@ reverted; both censuses ended at their baselines.
   fixture type name (as on the BL plot).
 - `ForEachObject` with criteria and a direct `FLayer/FInLayer/NextObj` walk
   both return the same 273 devices, including ones on invisible layers.
+
+## Live findings 2026-12-09 to 2026-12-11 (Script Errors alerts on VW 2027 during real work)
+
+Read from `~/.vwmcp-2027/vwmcp.log`, the 2027 "Error Output" file and the
+calling sessions; no new live probes.
+
+- **A failing `vs.*` call does not raise in Python.** The job runs on,
+  returns `ok`, and the Script Errors alert comes up after the script ends.
+  Twice the result came back "ok" and the alert was up one second later;
+  only the next call (refused by the trigger) found out. Vectorworks writes
+  the error and a traceback to "Error Output" (`<user folder>/<year>/Error
+  Output`), so a changed file during a job = that job raised the alert.
+  Whether the file is written at the failing call or at script end is not
+  verified; bridge 0.2.2 checks it after the job, the server checks again
+  after reading the result.
+- **"Invalid callback function parameter type. Parameter index=N name=X"**
+  names the parameter by its Python name, 0-based (index 1 = the second
+  argument). Seen with `vs.CreateDuplicateObject(h, 0)` (name=containerHandle:
+  a number for a handle) and `vs.TextFace(1)` (name=s; TextFace is not in
+  vs_types.json, so unchecked). What TextFace accepts in Python is still
+  unknown; `vs.SetTextStyle(h, start, count, style)` on the text object is
+  the documented integer route.
+- **"Object handle is not valid."** (2026-12-11 12:23, caller not on this
+  Mac) and **"Object passed to routine is not the proper type."**
+  (2026-11-25): value errors (deleted object, wrong object type) that a type
+  check cannot see.
+

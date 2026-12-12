@@ -35,7 +35,7 @@ import time
 import traceback
 import types
 
-BRIDGE_VERSION = "0.2.1"
+BRIDGE_VERSION = "0.2.2"
 SETUP_DIALOG = 12255   # layout-dialog "setup" event (vs.SetupDialogC is not exposed in 2027)
 TIMER_MS = 100         # file poll per tick; plenty for a tiny jobs folder
 LISTEN_TITLE = "MCP Listen"
@@ -160,6 +160,14 @@ def check_args(codes, args):
         if c == "H" and isinstance(a, str):
             return ("parameter %d (HANDLE) got text %r; for a UUID use "
                     "vs.GetObjectByUuid(uuid)" % (pos, a[:40]))
+        if c == "H" and isinstance(a, _NUMBER):
+            # Live 2026-12-11 (VW 2027): CreateDuplicateObject(h, 0) raised the
+            # alert; 0 means "none" in VectorScript, but Python handles are
+            # never numbers.
+            return ("parameter %d (HANDLE) got the number %r; in Python a handle is never a "
+                    "number (0 is not 'none' here)" % (pos, a))
+        if c == "S" and isinstance(a, _NUMBER):
+            return "parameter %d (STRING) got the number %r; pass text, e.g. str(value)" % (pos, a)
         if c == "F":
             if not callable(a):
                 return "parameter %d (callback) is not callable" % pos
@@ -171,6 +179,28 @@ def check_args(codes, args):
     if i != n:
         return "too many arguments (%d given)" % n
     return None
+
+
+# Extra advice appended to an argument refusal.
+_HINTS = {
+    "CreateDuplicateObject": "to copy in place use vs.HDuplicate(h, 0, 0); to copy into a "
+                             "container pass its handle (vs.ActLayer(), vs.GetParent(h))",
+    "CreateDuplicateObjN": "to copy in place use vs.HDuplicate(h, 0, 0); to copy into a "
+                           "container pass its handle (vs.ActLayer(), vs.GetParent(h))",
+}
+
+
+def _textface_check(args):
+    if any(isinstance(a, _NUMBER) for a in args):
+        return ("a number raised the Script Errors alert on VW 2027 (live 2026-12-09). Style the "
+                "text object after creating it instead: vs.SetTextStyle(h, 0, len(text), 1) "
+                "(1 bold, 2 italic, 4 underline)")
+    return None
+
+
+# Functions missing from the type table (or typed too loosely there) with a
+# check of their own: name -> function(args) returning a problem or None.
+_SPECIAL = {"TextFace": _textface_check}
 
 
 def _unwrap(a):
@@ -195,12 +225,19 @@ def _make_checked(name, fn, spec, safety, allow_dialogs):
             args = tuple(_unwrap(a) for a in args)
         if kwargs and any(getattr(v, "_vwmcp_checked", False) for v in kwargs.values()):
             kwargs = dict((k, _unwrap(v)) for k, v in kwargs.items())
+        special = _SPECIAL.get(name)
+        if special is not None:
+            problem = special(args)
+            if problem is not None:
+                raise VSArgumentError("vs.%s not called: %s" % (name, problem))
         if codes is not None and not kwargs:
             problem = check_args(codes, args)
             if problem is not None:
-                raise VSArgumentError("vs.%s not called: %s. Signature: vs.%s(%s)%s" % (
+                hint = _HINTS.get(name)
+                raise VSArgumentError("vs.%s not called: %s. Signature: vs.%s(%s)%s%s" % (
                     name, problem, name, params,
-                    "  [POINT = (x, y) or x, y]" if "P" in codes else ""))
+                    "  [POINT = (x, y) or x, y]" if "P" in codes else "",
+                    (". Instead: " + hint) if hint else ""))
         return fn(*args, **kwargs)
 
     checked.__name__ = name
@@ -226,7 +263,7 @@ class CheckedVS(types.ModuleType):
         value = getattr(real, name)  # AttributeError as usual
         tables = object.__getattribute__(self, "_vw_tables")
         spec = tables["types"].get(name)
-        if callable(value) and (spec is not None or name in tables["safety"]):
+        if callable(value) and (spec is not None or name in tables["safety"] or name in _SPECIAL):
             value = _make_checked(name, value, spec, tables["safety"],
                                   object.__getattribute__(self, "_vw_dialogs"))
         object.__setattr__(self, name, value)  # cache for this job
@@ -411,6 +448,35 @@ def _run_job(job, res, out, vs_module):
             pass
 
 
+def _error_output_path():
+    """Vectorworks' "Error Output" file: the version's user folder, two levels
+    above this bridge (<year>/Plug-ins/vwmcp/). The Script Errors alert
+    points at it; a job that changes it raised the alert."""
+    if not _HERE:
+        return None
+    return os.path.join(os.path.dirname(os.path.dirname(_HERE)), "Error Output")
+
+
+def _stamp(path):
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size)
+    except (OSError, TypeError):
+        return None
+
+
+def _new_script_error(path, before):
+    """The new text in Error Output if the file changed since `before`, else None."""
+    if path is None or _stamp(path) == before:
+        return None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()[-6000:]
+    except OSError:
+        return None
+    return text.strip() or None
+
+
 def run_pending(root=None, vs_module=None, max_jobs=1):
     """Run up to max_jobs queued jobs. Returns the number run. `root` defaults
     to the folder named in vwmcp_home.txt beside this file, else ~/.vwmcp."""
@@ -433,6 +499,8 @@ def run_pending(root=None, vs_module=None, max_jobs=1):
         res = {"id": job_id, "ok": False, "value": None, "stdout": "",
                "error": None, "traceback": None, "bridge_version": BRIDGE_VERSION,
                "claimed_at": started}
+        err_path = _error_output_path()
+        err_before = _stamp(err_path)
         try:
             with open(claimed, encoding="utf-8") as f:
                 job = json.load(f)
@@ -445,6 +513,11 @@ def run_pending(root=None, vs_module=None, max_jobs=1):
         except BaseException as e:  # noqa: BLE001 - report everything, never crash VW
             res["error"] = "%s: %s" % (type(e).__name__, e)
             res["traceback"] = traceback.format_exc()
+        script_error = _new_script_error(err_path, err_before)
+        if script_error:
+            # A vs.* call failed inside Vectorworks without raising in Python;
+            # the Script Errors alert comes up when the script ends.
+            res["script_error"] = script_error
         res["stdout"] = out.getvalue()
         res["duration"] = round(time.time() - started, 4)
         _write_json_atomic(os.path.join(results_dir, job_id + ".json"), res)

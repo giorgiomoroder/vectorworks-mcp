@@ -171,11 +171,36 @@ class Bridge:
             if time.time() - self._housekept > 600:
                 with contextlib.suppress(OSError):
                     self.housekeep()
+            stamp = self._error_stamp()
             res = self._run_locked(code, timeout, libs, check, document, allow_dialogs)
+            if not res.get("script_error") and not res.get("never_ran"):
+                # Bridges before 0.2.2 do not report it; Error Output changed
+                # while this job ran = a vs.* call raised the Script Errors alert.
+                raw = self._new_error(stamp)
+                if raw:
+                    res["script_error"] = raw
         err = res.get("error") or ""
         if err.startswith("WrongDocument:"):
             raise WrongDocument(err[len("WrongDocument:"):].strip())
         return res
+
+    def _app_name(self) -> str:
+        from vwmcp import config
+        return getattr(self.trigger, "app", None) or config.DEFAULT_APP
+
+    def _error_stamp(self):
+        from vwmcp.screenshot import error_output_stamp
+        try:
+            return error_output_stamp(self._app_name())
+        except Exception:  # noqa: BLE001 - a missing file or folder never fails a job
+            return None
+
+    def _new_error(self, stamp) -> str | None:
+        from vwmcp.screenshot import new_error_output
+        try:
+            return new_error_output(self._app_name(), stamp)
+        except Exception:  # noqa: BLE001
+            return None
 
     def _run_locked(self, code: str, timeout: float, libs: list[dict] | None, check: bool,
                     document: dict | None, allow_dialogs: bool) -> dict:

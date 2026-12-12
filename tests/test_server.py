@@ -374,3 +374,30 @@ def test_exec_python_can_allow_dialogs(bridge_with_fake, monkeypatch):
     seen.clear()
     server.vw_exec_python("1", modifies_document=False, allow_dialogs=True)  # raw path (_run_raw)
     assert seen["allow_dialogs"] is True
+
+
+def test_exec_python_says_when_the_job_raised_the_script_errors_alert(vs, error_output_file):
+    # Live 2026-12-11 (VW 2027): the job returned normally, the alert came up
+    # after it, and only the next call found out. Now the call itself says so.
+    def CreateDuplicateObject(h, container):
+        error_output_file.write_text(
+            "Error: Invalid callback function parameter type. Parameter index=  1 name=containerHandle\n"
+            '  File "<vw_exec_python>", line 2, in <module>\n')
+
+    vs.CreateDuplicateObject = CreateDuplicateObject
+    out = server.vw_exec_python("h = 1\nvs.CreateDuplicateObject(h, None)\n5", lint=False)
+    assert out["ok"] is False and out["value"] == 5
+    assert "containerHandle" in out["script_error"]
+    assert "vs.CreateDuplicateObject(h, None)" in out["script_error"]
+    assert "Click OK" in out["warning"]
+
+
+def test_typed_call_that_raised_the_alert_is_an_error(vs, error_output_file):
+    from vwmcp import calls
+
+    vs.Boom = lambda: error_output_file.write_text("Error: Object handle is not valid.\n")
+    res = app.get_bridge().run("vs.Boom()")
+    assert res["ok"] is True and "handle is not valid" in res["script_error"]
+    with pytest.raises(calls.VWError, match="alert during this call: Error: Object handle is not valid"):
+        calls.raise_for_result(res)
+    assert calls.raise_for_result(res, allow_script_error=True) is res

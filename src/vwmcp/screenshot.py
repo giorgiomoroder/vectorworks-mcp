@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import re
 import subprocess
 import sys
 import time
@@ -51,22 +52,77 @@ class Window:
 WINDOW_LEVELS = {3: "floating", 8: "modal dialog", 101: "popup/contextual menu"}
 
 
-def error_output(app: str, limit: int = 800) -> str | None:
-    """The tail of Vectorworks' "Error Output" file (user folder of that
-    version), which the Script Errors alert points at. Live 2026-11-25: it
-    holds the VectorScript error text and the Python traceback, e.g.
-    "Invalid number of parameters to the callback function."."""
+def error_output_path(app: str) -> Path:
+    """Vectorworks' "Error Output" file for that version's user folder."""
     year = app.rsplit(" ", 1)[-1]
-    path = Path.home() / "Library/Application Support/Vectorworks" / year / "Error Output"
+    return Path.home() / "Library/Application Support/Vectorworks" / year / "Error Output"
+
+
+def error_output_stamp(app: str) -> tuple[int, int] | None:
+    """(mtime, size) of the Error Output file, to notice a new error."""
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")[-8000:]
+        st = error_output_path(app).stat()
     except OSError:
         return None
-    # The message is the last line starting with "Error"; the traceback follows it.
+    return (st.st_mtime_ns, st.st_size)
+
+
+def new_error_output(app: str, before: tuple[int, int] | None) -> str | None:
+    """The Error Output text if the file changed since `before`, else None."""
+    if error_output_stamp(app) == before:
+        return None
+    try:
+        return error_output_path(app).read_text(encoding="utf-8", errors="replace")[-6000:].strip() or None
+    except OSError:
+        return None
+
+
+_FRAME = re.compile(r'File "([^"]+)", line (\d+), in (\S+)')
+_PARAM = re.compile(r"Parameter index=\s*(\d+)\s+name=(\w+)")
+
+
+def summarize_error_output(text: str, code: str | None = None, limit: int = 600) -> str:
+    """One line from Vectorworks' Error Output: the error message, which
+    argument was wrong, and where in the job it happened (the bridge's own
+    frames left out). With `code` (the vw_exec_python source), the failing
+    source line is quoted."""
     at = text.rfind("\nError")
     if at >= 0:
         text = text[at + 1:]
-    return text[:limit].strip() or None
+    lines = text.strip().splitlines()
+    out = lines[0].strip() if lines else ""
+    m = _PARAM.search(out)
+    if m:
+        out += f" (argument {int(m.group(1)) + 1}, {m.group(2)}, has the wrong type)"
+    frames = [
+        (f, int(n), fn) for f, n, fn in _FRAME.findall(text)
+        if not f.endswith("vwmcp_bridge.py") and f != "<vwmcp job>"
+        and not (f == "<string>" and fn == "<module>")
+        and not (f == "<vwlib>" and fn == "exec_tracked")
+    ]
+    if frames:
+        where = "; ".join(f"{f} line {n}" + ("" if fn == "<module>" else f" in {fn}")
+                          for f, n, fn in frames[-2:])
+        out += f" [at {where}]"
+        f, n, _ = frames[-1]
+        if code and f == "<vw_exec_python>":
+            src = code.splitlines()
+            if 0 < n <= len(src):
+                out += f": {src[n - 1].strip()}"
+    return out[:limit]
+
+
+def error_output(app: str, limit: int = 600) -> str | None:
+    """The last error in Vectorworks' "Error Output" file (user folder of that
+    version), which the Script Errors alert points at, summarized to one
+    line. Live 2026-11-25: it holds the VectorScript error text and the
+    Python traceback, e.g. "Invalid number of parameters to the callback
+    function."."""
+    try:
+        text = error_output_path(app).read_text(encoding="utf-8", errors="replace")[-8000:]
+    except OSError:
+        return None
+    return summarize_error_output(text, limit=limit) or None
 
 
 def blocking_windows(windows: list[Window], app: str | None = None) -> list[dict]:

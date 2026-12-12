@@ -19,20 +19,40 @@ class VWError(RuntimeError):
         self.stdout = stdout or ""
 
 
-def raise_for_result(res: dict) -> dict:
+SCRIPT_ERROR_NOTE = ("Click OK on the Script Errors alert in Vectorworks before anything else "
+                     "can run; the call may have partly run.")
+
+
+def script_error_text(res: dict, code: str | None = None) -> str | None:
+    """One-line summary of a Script Errors alert this job raised, or None."""
+    raw = res.get("script_error")
+    if not raw:
+        return None
+    from vwmcp.screenshot import summarize_error_output
+    return summarize_error_output(raw, code) or raw[:300]
+
+
+def raise_for_result(res: dict, allow_script_error: bool = False) -> dict:
     if not res.get("ok"):
         raise VWError(res.get("error") or "unknown error", res.get("traceback"), res.get("stdout"))
+    err = None if allow_script_error else script_error_text(res)
+    if err:
+        raise VWError(f"Vectorworks raised the Script Errors alert during this call: {err}. "
+                      + SCRIPT_ERROR_NOTE, "", res.get("stdout"))
     return res
 
 
 def call_result(bridge: Bridge, fn: str, timeout: float | None = None,
-                document: dict | None = None, allow_dialogs: bool = False, **kwargs) -> dict:
+                document: dict | None = None, allow_dialogs: bool = False,
+                allow_script_error: bool = False, **kwargs) -> dict:
     """Run vwlib.<fn>(**kwargs) in Vectorworks; return the full bridge result
     (value, stdout, ...). Raises VWError if the helper itself raised.
 
     vwlib travels inline until the bridge's version is known, then by
     reference (the bridge compiles it once per Vectorworks session).
-    `document` and `allow_dialogs` are job options, never vwlib arguments."""
+    `document` and `allow_dialogs` are job options, never vwlib arguments.
+    allow_script_error: return a result whose job raised the Script Errors
+    alert (res["script_error"]) instead of raising VWError."""
     # json.dumps -> repr gives a Python string literal, safe for any content.
     tail = f"import json as _json\nresult = {fn}(**_json.loads({json.dumps(kwargs)!r}))\n"
     opts = {"timeout": timeout, "document": document, "allow_dialogs": allow_dialogs}
@@ -40,7 +60,7 @@ def call_result(bridge: Bridge, fn: str, timeout: float | None = None,
         res = bridge.run(tail, libs=[bridge.lib_ref("vwlib", VWLIB_SOURCE)], **opts)
     else:
         res = bridge.run(f"{VWLIB_SOURCE}\n{tail}", **opts)
-    return raise_for_result(res)
+    return raise_for_result(res, allow_script_error)
 
 
 def call(bridge: Bridge, fn: str, document: dict | None = None, **kwargs):
