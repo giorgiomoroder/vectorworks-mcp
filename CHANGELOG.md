@@ -3,6 +3,21 @@
 Releases are tagged after a live-tested batch, not after every commit.
 Dates are the day the batch was verified inside Vectorworks.
 
+## Unreleased
+
+Fixes from the first outside bug reports on Vectorworks 2027 32.2.0 (not yet
+run live here)
+
+- `vw_insert_soft_goods` drew the run offset by its first point: the plug-in
+  draws its path relative to the insertion point, so a run from
+  (19000, 3000) appeared from (38000, 6000). The path now starts at (0, 0)
+  and the object sits at the first point (#9). Our live tests had all
+  started at the origin.
+- A typed write whose helper finished but raised the Script Errors alert
+  stopped before journaling, so `vw_revert_last` undid the call before it
+  (#10). Such a call now leaves a revert barrier, and its error names what
+  the helper returned (UUIDs) so the objects can be removed by hand.
+
 ## 0.2.2 (2026-12-11), beta
 
 Fewer Script Errors alerts (bridge 0.2.2: run `vwmcp install-plugin`, then

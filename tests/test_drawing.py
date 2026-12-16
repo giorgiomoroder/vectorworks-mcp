@@ -851,6 +851,45 @@ def test_soft_goods_along_a_path(doc, fake_vs):
     assert not [o for o in doc.objects.values() if o["pio"] == "Soft Goods"]
 
 
+def test_soft_goods_path_is_relative_to_the_first_point(doc, fake_vs):
+    # Issue #9: the plug-in draws the path from its insertion point, so the
+    # path starts at (0, 0) and the object sits at the first point.
+    PIO_FIELDS["Soft Goods"] = SOFT_FIELDS
+    fake_vs.GetUnits = lambda: (0, 0, 0, 1.0, "mm", " sq mm")
+    fake_vs.Get3DCntr = lambda hh: ((22000, 3000), 2000)
+    fake_vs.Get3DInfo = lambda hh: (100, 6000, 4000)
+    drawing.vw_insert_soft_goods([[19000, 3000], [25000, 3000]], 4000)
+    o = [o for o in doc.objects.values() if o["pio"] == "Soft Goods"][0]
+    assert o["path"] == [[0, 0], [6000, 0]]
+    assert (o["x"], o["y"]) == (19000, 3000)
+
+
+def test_write_that_raised_the_alert_blocks_revert_instead_of_skipping(doc, fake_vs, error_output_file):
+    # Issue #10: the helper finished (objects made) but a vs.* call in it
+    # raised the Script Errors alert, so the tool stopped before journaling;
+    # vw_revert_last then undid the call before it.
+    PIO_FIELDS["Soft Goods"] = SOFT_FIELDS
+    fake_vs.GetUnits = lambda: (0, 0, 0, 1.0, "mm", " sq mm")
+    fake_vs.Get3DCntr = lambda hh: ((0, 0), 0)
+    fake_vs.Get3DInfo = lambda hh: (1, 1, 1)
+    first = drawing.vw_insert_soft_goods([[0, 0], [1000, 0]], 3000)
+    orig = fake_vs.SetCustomObjectPath
+
+    def set_path(h, path):
+        error_output_file.write_text("Error: The object described has zero size. It cannot be created.\n")
+        return orig(h, path)
+
+    fake_vs.SetCustomObjectPath = set_path
+    with pytest.raises(ToolError, match="zero size") as e:
+        drawing.vw_insert_soft_goods([[0, 0], [0, 1000]], 3000, class_name="Drapes")
+    assert "can't undo it" in str(e.value) and '"uuid"' in str(e.value)
+    with pytest.raises(ToolError, match="stopped by a Script Errors alert"):
+        generic.vw_revert_last()
+    assert first["uuid"] in {o["uuid"] for o in doc.objects.values()}  # not undone by mistake
+    generic.vw_revert_last()  # the next call steps past the barrier, as for raw Python
+    assert first["uuid"] not in {o["uuid"] for o in doc.objects.values()}
+
+
 def test_soft_goods_rejects_bad_input(doc, fake_vs):
     PIO_FIELDS["Soft Goods"] = SOFT_FIELDS
     with pytest.raises(ToolError, match="at least two"):

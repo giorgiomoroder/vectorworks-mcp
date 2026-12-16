@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import json
 import logging
 from importlib import resources
 from pathlib import Path
@@ -75,10 +76,31 @@ def vw(fn: str, **kwargs):
         want = (DOCUMENT.get() or {}).get("name", "")
         raise ToolError(f"Not done: {e} Bring {want!r} to the front (vw_switch_document) and "
                         "try again.") from e
+    except calls.ScriptAlertError as e:
+        raise ToolError(_journal_alerted_write(fn, e)) from e
     except calls.VWError as e:
         raise ToolError(f"{e}\n\n{e.traceback}".strip()) from e
     except BridgeError as e:
         raise ToolError(str(e)) from e
+
+
+def _journal_alerted_write(fn: str, e: calls.ScriptAlertError) -> str:
+    """A write helper (it returns {"document", ...}) that ran to the end
+    while a vs.* call raised the Script Errors alert: the tool stops before
+    journaling, but the document changed. Record a revert barrier so
+    vw_revert_last does not silently undo the call before this one (issue
+    #10), and name what the helper made. Returns the error message."""
+    msg = str(e)
+    value = e.value
+    if not (isinstance(value, dict) and value.get("document")):
+        return msg
+    get_journal().record(value["document"], f"{fn} (stopped by a Script Errors alert)", None)
+    made = json.dumps({k: v for k, v in value.items() if k != "document"}, default=str)
+    if len(made) > 1500:
+        made = made[:1500] + "..."
+    return (f"{msg}\n\nThe call did change {value['document']!r} but stopped before its "
+            "follow-up steps (class, read-back), and vw_revert_last can't undo it: check "
+            f"the result below and delete or fix those objects by UUID. It returned: {made}")
 
 
 def bundled_bridge_source() -> str:

@@ -32,13 +32,23 @@ def script_error_text(res: dict, code: str | None = None) -> str | None:
     return summarize_error_output(raw, code) or raw[:300]
 
 
+class ScriptAlertError(VWError):
+    """The job ran to the end but a vs.* call in it raised the Script Errors
+    alert. `value` is what the helper returned (it may have changed the
+    document)."""
+
+    def __init__(self, message: str, stdout: str = "", value=None):
+        super().__init__(message, "", stdout)
+        self.value = value
+
+
 def raise_for_result(res: dict, allow_script_error: bool = False) -> dict:
     if not res.get("ok"):
         raise VWError(res.get("error") or "unknown error", res.get("traceback"), res.get("stdout"))
     err = None if allow_script_error else script_error_text(res)
     if err:
-        raise VWError(f"Vectorworks raised the Script Errors alert during this call: {err}. "
-                      + SCRIPT_ERROR_NOTE, "", res.get("stdout"))
+        raise ScriptAlertError(f"Vectorworks raised the Script Errors alert during this call: {err}. "
+                               + SCRIPT_ERROR_NOTE, res.get("stdout"), res.get("value"))
     return res
 
 

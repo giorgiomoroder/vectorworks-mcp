@@ -2107,7 +2107,11 @@ def insert_soft_goods(points, height, function="Curtain", opening_width=None, op
     if _is_nil(h):
         raise RuntimeError("Soft Goods plug-in did not create an object")
     try:
-        path = _open_polyline(points)
+        # The plug-in draws its path relative to the object's insertion
+        # point (tester on 2027, issue #9: a run from (19000, 3000) was drawn
+        # from (38000, 6000)); our live tests all started at (0, 0).
+        x0, y0 = points[0][0], points[0][1]
+        path = _open_polyline([(x - x0, y - y0) for x, y in points])
         vs.SetCustomObjectPath(h, path)
         _write_fields(h, SOFT_GOODS, params)  # class: see create_pio, applied in a 2nd job
     except Exception:
