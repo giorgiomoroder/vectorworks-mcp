@@ -953,3 +953,14 @@ calling sessions; no new live probes.
   (2026-11-25): value errors (deleted object, wrong object type) that a type
   check cannot see.
 
+## Live findings 2026-12-16 (VW 2027 32.1.1, Untitled 4)
+
+- **Soft Goods path is relative to the insertion point** (issue #9, fixed in
+  b06ffad): a run from (1000, 500) to (3000, 500) now reads back centered at
+  (2000, 500), 2000 long; reverted.
+- **"The object described has zero size" is logged without an alert
+  window** on 2027 (`vs.Rect((0, 0), (0, 0))` in a job; the tester saw the
+  same on 32.2.0). Error Output is written before the job's result is read,
+  so the call itself reports it. The revert barrier for a write stopped by
+  it (issue #10) held live: the first `vw_revert_last` refused, the second
+  removed the curtain placed before it.

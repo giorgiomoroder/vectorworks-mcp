@@ -5,8 +5,8 @@ Dates are the day the batch was verified inside Vectorworks.
 
 ## Unreleased
 
-Fixes from the first outside bug reports on Vectorworks 2027 32.2.0 (not yet
-run live here)
+Fixes from the first outside bug reports on Vectorworks 2027 32.2.0 (both
+verified live on 2027 32.1.1, 2026-12-16)
 
 - `vw_insert_soft_goods` drew the run offset by its first point: the plug-in
   draws its path relative to the insertion point, so a run from

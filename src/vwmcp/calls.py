@@ -19,8 +19,9 @@ class VWError(RuntimeError):
         self.stdout = stdout or ""
 
 
-SCRIPT_ERROR_NOTE = ("Click OK on the Script Errors alert in Vectorworks before anything else "
-                     "can run; the call may have partly run.")
+SCRIPT_ERROR_NOTE = ("Click OK on the Script Errors alert if Vectorworks shows one (2027 only logs "
+                     "some errors, such as \"zero size\", without a window); nothing else can run "
+                     "while it is up. The call may have partly run.")
 
 
 def script_error_text(res: dict, code: str | None = None) -> str | None:
