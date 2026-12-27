@@ -160,3 +160,30 @@ def test_literal_arguments_of_the_wrong_kind_are_errors(code, needle):
 ])
 def test_literal_check_leaves_good_calls_alone(code):
     assert vslint.lint(code, year="2027")["errors"] == []
+
+
+# ------------------------------------------------ issue #11
+
+
+def test_gettype_warns_to_use_gettypen():
+    # Live 2026-12-27 (VW 2027 32.1.1): vs.GetType returned None for every object.
+    errors, warnings = _msgs("if vs.GetType(h) == 15:\n    print(vs.GetSymName(h))")
+    assert errors == []
+    assert any("vs.GetTypeN(h)" in w for w in warnings), warnings
+    assert _msgs("if vs.GetTypeN(h) == 15: pass") == ([], [])
+
+
+@pytest.mark.parametrize("name", ["Update Selected Viewports", "Shaded"])  # live 2026-12-16/17
+def test_unknown_menu_name_warns(name):
+    errors, warnings = _msgs(f"vs.DoMenuTextByName({name!r}, 0)")
+    assert errors == []
+    assert any(name in w and "Script Errors" in w for w in warnings), warnings
+
+
+@pytest.mark.parametrize("name", sorted(vslint.MENU_NAMES))
+def test_menu_names_that_ran_live_are_quiet(name):
+    assert _msgs(f"vs.DoMenuTextByName({name!r}, 0)") == ([], [])
+
+
+def test_menu_name_from_a_variable_is_not_judged():
+    assert _msgs("vs.DoMenuTextByName(name, 0)") == ([], [])

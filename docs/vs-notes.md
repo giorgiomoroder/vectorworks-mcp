@@ -964,3 +964,24 @@ calling sessions; no new live probes.
   so the call itself reports it. The revert barrier for a write stopped by
   it (issue #10) held live: the first `vw_revert_last` refused, the second
   removed the curtain placed before it.
+
+## Live findings 2026-12-17 and 2026-12-27 (issue #11, VW 2027 32.1.1)
+
+- **`vs.GetType(h)` is None for every object** on 2027 (12 objects of a
+  show layer, groups and symbols alike, 2026-12-27); `vs.GetTypeN(h)` is
+  right for the same handles. A guard `vs.GetType(h) == 15` never matches,
+  which is how `GetSymName` ended up running on plug-in objects.
+- **`vs.GetSymName` on anything but a symbol instance** (plug-in objects,
+  groups) raises "Symbol handle is not valid"; the call still returns a value
+  and the alert waits for the script to end. Bridge 0.2.3 refuses the GetSym*
+  family unless `GetTypeN` says 15.
+- **`vs.DoMenuTextByName` with an unknown name** raises "Menu cannot be
+  found. <name>": "Shaded" (2026-12-16) and "Update Selected Viewports"
+  (2026-12-17). There is no VectorScript call that lists menu names, so the
+  lint warns on any literal outside `vslint.MENU_NAMES` (the names that have
+  run live). Viewports redraw with `vs.UpdateVP(h)`.
+- **`vw_render_layers` raised "Object passed to routine is not the proper
+  type"** on a layer of 273 extrudes, 36 Lighting Devices, 22 symbols and 6
+  TrussItems (2026-12-17). The export finished and the alert was up; the
+  routine is one of `GetBBox`, `HCenter` or the fill/pen getters in
+  `_geom`/`_attrs`, not yet bisected (the bisect raises the alert once more).

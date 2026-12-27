@@ -253,7 +253,7 @@ def test_missing_tables_mean_no_checking(root, typed_vs, monkeypatch, tmp_path):
 
 def test_bridge_version_matches_what_the_server_expects():
     from vwmcp import app
-    assert bridge.BRIDGE_VERSION == app.EXPECTED_BRIDGE_VERSION == "0.2.2"
+    assert bridge.BRIDGE_VERSION == app.EXPECTED_BRIDGE_VERSION == "0.2.3"
 
 
 # ------------------------------------------------- document guard, libraries
@@ -391,3 +391,43 @@ def test_a_job_that_writes_error_output_reports_script_error(root, fake_vs, tmp_
     res = read_result(root, "e2")
     assert res["ok"] is True and res["value"] == 7
     assert "containerHandle" in res["script_error"]
+
+
+# ------------------------------------------------ 0.2.3: issue #11
+
+
+def _symbol_vs(typed_vs, type_code):
+    typed_vs.GetTypeN = _fn("Definition:\n  vs.GetTypeN(h)", lambda h: type_code)
+    typed_vs.GetSymName = _fn("Definition:\n  vs.GetSymName(symHd)", lambda h: "Par 64")
+    return typed_vs
+
+
+def test_getsymname_on_a_non_symbol_is_refused(root, typed_vs, tables):
+    # Live 2026-12-17 (VW 2027): GetSymName on plug-in objects and groups raised
+    # "Symbol handle is not valid" twice in a layer scan (issue #11).
+    write_job(root, "s1", "vs.GetSymName(object())")
+    bridge.run_pending(root, vs_module=_symbol_vs(typed_vs, 86))
+    res = read_result(root, "s1")
+    assert res["ok"] is False and "VSArgumentError" in res["error"]
+    assert "type 86" in res["error"] and "GetTypeN" in res["error"]
+
+
+def test_getsymname_on_a_symbol_instance_runs(root, typed_vs, tables):
+    write_job(root, "s2", "vs.GetSymName(object())")
+    bridge.run_pending(root, vs_module=_symbol_vs(typed_vs, 15))
+    res = read_result(root, "s2")
+    assert res["ok"] is True and res["value"] == "Par 64"
+
+
+def test_getsymname_leaves_none_and_text_to_the_type_check(root, typed_vs, tables):
+    vs = _symbol_vs(typed_vs, 86)
+    t = json.loads((tables / "vs_types.json").read_text())
+    t["f"]["GetSymName"] = {"t": "H", "a": "symHd:HANDLE"}
+    (tables / "vs_types.json").write_text(json.dumps(t))
+    bridge._CACHE["tables"] = None
+    write_job(root, "s3", "vs.GetSymName('abc')")
+    bridge.run_pending(root, vs_module=vs)
+    assert "got text" in read_result(root, "s3")["error"]
+    write_job(root, "s4", "vs.GetSymName(None)")
+    bridge.run_pending(root, vs_module=vs)
+    assert read_result(root, "s4")["ok"] is True  # Vectorworks decides about None

@@ -41,6 +41,12 @@ from functools import lru_cache
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
+# Menu names DoMenuTextByName has run live without the Script Errors alert.
+# An unknown name raises the alert ("Menu cannot be found") and nothing can
+# list the menus from VectorScript, so a literal outside this set is a warning.
+MENU_NAMES = frozenset({
+    "MCP Run Job", "MCP Listen", "Fit To Objects", "Standard Views", "Save", "Convert to Instrument",
+})
 POINTISH = re.compile(r"(^p\d?$|^pt|pt\d?$|point|^v\d?$|start|end|center|centre|move|origin|corner|sect|loc$)",
                       re.IGNORECASE)
 
@@ -148,6 +154,19 @@ def lint(code: str, filename: str = "<code>", year: str | None = None,
         if any(c.startswith("wrong-object-type") for c in bad):
             warnings.append({"line": line, "message": f"vs.{name} crashes Vectorworks when given a handle "
                              "of the wrong object type; check vs.GetTypeN first."})
+        if name == "GetType":
+            # Live 2026-12-27 (VW 2027 32.1.1): None for every object, so a guard
+            # like `vs.GetType(h) == 15` never matches and GetSymName runs on anything.
+            warnings.append({"line": line, "message": "vs.GetType returns None for every object on "
+                             "Vectorworks 2027, so a type guard built on it never matches; use "
+                             "vs.GetTypeN(h)."})
+        if name == "DoMenuTextByName" and node.args and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str) and node.args[0].value not in MENU_NAMES:
+            warnings.append({"line": line, "message": (
+                f"vs.DoMenuTextByName({node.args[0].value!r}): a menu name Vectorworks does not know "
+                "raises the Script Errors alert (live on 2027: 'Shaded', 'Update Selected Viewports') and "
+                f"cannot be checked before the call. Names that ran live: {', '.join(sorted(MENU_NAMES))}. "
+                "To redraw a viewport use vs.UpdateVP(h).")})
         if known and name not in known:
             warnings.append({"line": line, "message": f"vs.{name} is not in the Vectorworks API (AttributeError)."})
             continue

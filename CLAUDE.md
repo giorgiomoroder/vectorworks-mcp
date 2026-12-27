@@ -138,9 +138,11 @@ before changing anything that touches Vectorworks.
   2027), so results carry `script_error` from the Error Output file. Since
   0.2.2 a number for a HANDLE or STRING parameter is refused (0 is not
   "none" in Python), and `_SPECIAL` in the bridge checks functions the
-  table lacks (TextFace). Prefer `DoMenuTextByName` for
-  document commands; never call an undocumented `vs.*` function live
-  without a reason to believe its signature. `vslint.py` (from
+  table lacks (TextFace) or whose handle must be a symbol instance
+  (GetSym*, 0.2.3). Prefer `DoMenuTextByName` for document commands, with a
+  name from `vslint.MENU_NAMES` (an unknown name raises the alert; `vs.GetType`
+  is None on 2027, use `GetTypeN`); never call an undocumented `vs.*`
+  function live without a reason to believe its signature. `vslint.py` (from
   the PO4 fork, bgst84) checks syntax, vs.* argument counts, deprecated
   calls and the safety classes before `vw_exec_python` (code or `path`)
   sends anything (also `vw_lint`, `vwmcp lint FILE`); the signature table is

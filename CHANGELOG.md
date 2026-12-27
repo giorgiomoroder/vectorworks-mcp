@@ -5,6 +5,24 @@ Dates are the day the batch was verified inside Vectorworks.
 
 ## Unreleased
 
+Script Errors alerts from issue #11 (bridge 0.2.3: run `vwmcp install-plugin`,
+then restart Vectorworks)
+
+- `vs.GetSymName`, `GetSymLoc`, `GetSymRot` and their 3D forms are refused
+  by the bridge on anything but a symbol instance (type 15); on plug-in
+  objects and groups they raised "Symbol handle is not valid" twice during
+  a layer scan (2026-12-17).
+- `vs.GetType` returns None for every object on Vectorworks 2027 (verified
+  live 2026-12-27), so a type guard built on it never matches; the lint now
+  warns and points to `vs.GetTypeN`.
+- `vs.DoMenuTextByName` with a literal name outside the names that have run
+  live is a lint warning: an unknown name raises "Menu cannot be found"
+  ("Shaded" 2026-12-16, "Update Selected Viewports" 2026-12-17) and
+  VectorScript cannot list the menus to check first.
+- Still open from #11: the `vw_render_layers` alert on a layer of extrudes,
+  Lighting Devices, symbols and TrussItems (the failing routine is not
+  identified yet), and the four wrong-result notes.
+
 Fixes from the first outside bug reports on Vectorworks 2027 32.2.0 (both
 verified live on 2027 32.1.1, 2026-12-16)
 

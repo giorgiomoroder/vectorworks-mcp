@@ -35,7 +35,7 @@ import time
 import traceback
 import types
 
-BRIDGE_VERSION = "0.2.2"
+BRIDGE_VERSION = "0.2.3"
 SETUP_DIALOG = 12255   # layout-dialog "setup" event (vs.SetupDialogC is not exposed in 2027)
 TIMER_MS = 100         # file poll per tick; plenty for a tiny jobs folder
 LISTEN_TITLE = "MCP Listen"
@@ -190,7 +190,7 @@ _HINTS = {
 }
 
 
-def _textface_check(args):
+def _textface_check(args, real=None):
     if any(isinstance(a, _NUMBER) for a in args):
         return ("a number raised the Script Errors alert on VW 2027 (live 2026-12-09). Style the "
                 "text object after creating it instead: vs.SetTextStyle(h, 0, len(text), 1) "
@@ -198,9 +198,33 @@ def _textface_check(args):
     return None
 
 
+_NOT_A_HANDLE = (str, bytes, bool, int, float, tuple, list, dict, set)
+
+
+def _symbol_instance_check(args, real=None):
+    """GetSymName & co. on anything but a symbol instance (type 15) raise the
+    "Symbol handle is not valid" alert (live 2026-12-17, VW 2027: plug-in
+    objects and groups in a layer scan). Text and numbers are left to the
+    type check; None stays Vectorworks' call."""
+    if not args or args[0] is None or isinstance(args[0], _NOT_A_HANDLE):
+        return None
+    get_type = getattr(real, "GetTypeN", None)
+    if get_type is None:
+        return None
+    t = get_type(args[0])
+    if t == 15:
+        return None
+    return ("the handle is type %s, not a symbol instance (15); on a non-symbol this raises "
+            "the Script Errors alert. Check vs.GetTypeN(h) == 15 first (vs.GetType returns None "
+            "on 2027); a symbol definition has its name in vs.GetName(h), a plug-in object its "
+            "symbol in its record" % t)
+
+
 # Functions missing from the type table (or typed too loosely there) with a
-# check of their own: name -> function(args) returning a problem or None.
+# check of their own: name -> function(args, real_vs) returning a problem or None.
 _SPECIAL = {"TextFace": _textface_check}
+for _n in ("GetSymName", "GetSymLoc", "GetSymRot", "GetSymLoc3D", "GetSymRot3D"):
+    _SPECIAL[_n] = _symbol_instance_check
 
 
 def _unwrap(a):
@@ -209,7 +233,7 @@ def _unwrap(a):
     return getattr(a, "__wrapped__", a) if getattr(a, "_vwmcp_checked", False) else a
 
 
-def _make_checked(name, fn, spec, safety, allow_dialogs):
+def _make_checked(name, fn, spec, safety, allow_dialogs, real=None):
     codes, params = spec if spec else (None, "")
     reason = safety.get(name)
 
@@ -227,7 +251,7 @@ def _make_checked(name, fn, spec, safety, allow_dialogs):
             kwargs = dict((k, _unwrap(v)) for k, v in kwargs.items())
         special = _SPECIAL.get(name)
         if special is not None:
-            problem = special(args)
+            problem = special(args, real)
             if problem is not None:
                 raise VSArgumentError("vs.%s not called: %s" % (name, problem))
         if codes is not None and not kwargs:
@@ -265,7 +289,7 @@ class CheckedVS(types.ModuleType):
         spec = tables["types"].get(name)
         if callable(value) and (spec is not None or name in tables["safety"] or name in _SPECIAL):
             value = _make_checked(name, value, spec, tables["safety"],
-                                  object.__getattribute__(self, "_vw_dialogs"))
+                                  object.__getattribute__(self, "_vw_dialogs"), real)
         object.__setattr__(self, name, value)  # cache for this job
         return value
 
